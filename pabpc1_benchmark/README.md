@@ -1,0 +1,25 @@
+# PABPC1 30-nt unmodified benchmark MD and GBn1 scoring
+
+These six notebooks run three separately seeded replicas of the selected unmodified benchmark complexes and score completed production trajectories with gmx_MMPBSA. They reuse the same MD, mixed-solvent, QA and GBn1 engines as the modification workflow; benchmark-specific code matches and reports unmodified samples. Results are exploratory estimates, not experimental affinities.
+
+## Inputs and provenance
+
+Upload the benchmark workbook and PDB ZIP together each time the upload cell runs. The workbook's `Scores` sheet must have `id`, `gene`, `pas`, `group`, and `sequence` columns. Each 30-nt sequence must consist of 15 nt plus A15; the all-A control is the exception to the non-A UTR junction rule. Group labels are those supplied in the workbook. The attached panel used to develop this code has five A/AU, five C/G and one separate all-A control.
+
+The input ZIP must have one canonical RNA–protein PDB for each workbook sequence, without duplicates or extra PDBs. Each PDB must have chain A RNA residues 1–30, and chain B human PABPC1 residues 11–370 renumbered 1–360, without alternate locations, extra molecule records or insertions. The validator matches sequences rather than trusting filenames, checks protein identity, and records SHA-256 fingerprints of the input ZIP, workbook, source and each matched PDB. The workbook does not contain per-PDB hashes, so the notebook cannot prove these are the same coordinates as any previously scored structure. Inspect the provided starting structures. Some submitted structures have stale SEQRES headers indicating 31 RNA residues even though their ATOM records contain 30; this workflow constructs the RNA from the checked ATOM records and removes headers when preparing LEaP input. Verify the intended biological boundary and sequence before interpretation.
+
+Each run of a notebook's input cell asks for fresh upload; files are stored in content-addressed paths on Drive rather than replacing earlier inputs. Resume or score using the exact same workbook and ZIP bytes, RUN_NAME and settings. Repacking a ZIP changes its fingerprint even if its members look identical. Benchmark runs use a different Drive folder than modification runs; the simulation core remains pinned and fingerprints are checked. Do not start the same replica in two runtimes.
+
+## Protocol and limitations
+
+The existing engine uses ff14SB protein, RNA OL3 and modXNA-derived 5′/3′ OH terminal libraries, HIE histidines, and 30 RNA + 360 protein residues. It prepares a TIP3P mixed-solvent box with targeted potassium acetate, magnesium acetate, sodium chloride and glycerol; per-case `solvent_audit.json` records rounding, concentrations and neutralization. HEPES, tRNA, BSA and other experimental components are not represented. Mg can round to zero in a small box. The approximate mixture and ions are not experimentally validated here.
+
+The engine performs three minimization stages, heating, NVT and NPT equilibration, then production at 310.15 K. Default production is 100 ns per complex per replicate: 11 complexes × 3 replicas × 100 ns is 3,300 ns, plus equilibration. Set a short pilot duration and a distinct RUN_NAME before a new run if desired; do not change a started run's duration. Replicas use distinct seeds but share starting poses. Inspect geometry, atom contacts, trajectory diagnostics and convergence; automated checks do not prove a correct biological structure.
+
+Only cases marked complete after trajectory diagnostics are eligible for scoring. The scoring engine uses GBn1 (igb=7), Bondi radii, intdiel=2, monovalent saltcon=0.09 M and LCPO, omits conformational entropy, and uses one trajectory for complex and components. The implicit calculation excludes explicit water, Mg, acetate and glycerol; it is not a direct experimental Gibbs free energy. Absolute benchmark scores are retained; no meaningless self-subtraction is performed. Compare A/AU and C/G cautiously: selected sequences and shared modeling assumptions do not establish population-wide discrimination, and a larger negative score is only a model prediction.
+
+## Outputs
+
+Each replica writes `benchmark_mmpbsa_summary.csv` and `benchmark_group_summary.csv` under its run folder. At the run level, `benchmark_across_replicates.csv`, `benchmark_groups_by_replica.csv`, and `benchmark_results.xlsx` report absolute scores, per-replica group summaries, number of completed replicas and descriptive replica variability. Missing or failed cases remain explicitly marked; the all-A control is not pooled into either group. Group means/medians are descriptive, not significance tests. Each successfully completed trajectory retains its topology, trajectory, GROMACS logs, checkpoints, solvent audit, geometry checks, Amber/GROMACS energy comparison, and QA outputs.
+
+See the [modification workflow documentation](../pabpc1_md/README.md) for full engine details, dependencies, numerical settings, source references and limitations. The workbook and structures remain in the user's environment and are not part of this repository.

@@ -37,9 +37,12 @@ class SimulationTests(unittest.TestCase):
             verify_restart_identity('abc', 'def')
 
     def test_index_groups_are_disjoint_and_cover_the_complex(self):
-        rendered = render_index([1, 2], [3, 4], 6)
+        rendered = render_index([1, 2], [3, 4], 6, interface=[2,3])
         self.assertIn('[ RNA ]\n1 2\n', rendered)
         self.assertIn('[ Protein ]\n3 4\n', rendered)
         self.assertIn('[ Complex ]\n1 2 3 4\n', rendered)
+        self.assertIn('[ Interface ]\n2 3\n', rendered)
         with self.assertRaises(ValueError):
             render_index([1, 2], [2, 3], 6)
+        with self.assertRaises(ValueError):
+            render_index([1, 2], [3, 4], 6, interface=[1,2])

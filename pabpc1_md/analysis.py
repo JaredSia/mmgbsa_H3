@@ -5,7 +5,7 @@ import math
 import statistics
 import subprocess
 from pathlib import Path
-from .simulation import _file_hash
+from .simulation import _file_hash, production_steps
 
 
 def gb_input(startframe=101, interval=100):
@@ -19,6 +19,14 @@ def gb_input(startframe=101, interval=100):
  surften=0.0072, surfoff=0.0, molsurf=0,
 /
 '''
+
+
+def frame_controls(production_ns):
+    frames_after_zero = production_steps(production_ns) // 5000
+    if frames_after_zero == 0:
+        return (1, 1)
+    interval = max(1, frames_after_zero // 100)
+    return (interval + 1, interval)
 
 
 def parse_delta_frames(path):
@@ -131,6 +139,12 @@ def prepare_trajectory(case_dir, gmx='gmx'):
 def trajectory_qa(case_dir, gmx='gmx'):
     root = Path(case_dir).resolve(); corrected = prepare_trajectory(root, gmx)
     out = root / 'trajectory_qa'
+    marker = out/'complete.json'
+    marker.unlink(missing_ok=True)
+    links = json.loads((root/'rna_links.json').read_text())
+    if len(links) != 29 or any(len(pair) != 2 for pair in links):
+        raise ValueError('Expected 29 RNA backbone links')
+    link_selection = '; '.join(f'atomnr {a} plus atomnr {b}' for a,b in links)
     jobs = [
         ('thermodynamics', [gmx, 'energy', '-f', root/'production.edr', '-o', out/'thermodynamics.xvg'],
          'Temperature\nPressure\nDensity\nPotential\n0\n'),
@@ -138,24 +152,53 @@ def trajectory_qa(case_dir, gmx='gmx'):
                           '-n', root/'index.ndx', '-o', out/'protein_rmsd.xvg', '-tu', 'ns'], '1\n1\n'),
         ('rna_rmsd', [gmx, 'rms', '-s', root/'production.tpr', '-f', corrected,
                       '-n', root/'index.ndx', '-o', out/'rna_rmsd_protein_fit.xvg', '-tu', 'ns'], '1\n2\n'),
+        ('interface_rmsd', [gmx, 'rms', '-s', root/'production.tpr', '-f', corrected,
+                            '-n', root/'index.ndx', '-o', out/'interface_rmsd.xvg', '-tu', 'ns'], '1\n4\n'),
         ('contacts', [gmx, 'mindist', '-s', root/'production.tpr', '-f', corrected,
                       '-n', root/'index.ndx', '-od', out/'minimum_distance.xvg',
-                      '-on', out/'contacts.xvg', '-d', '0.35', '-tu', 'ns'], '1\n2\n')]
+                      '-on', out/'contacts.xvg', '-d', '0.35', '-tu', 'ns'], '1\n2\n'),
+        ('rna_backbone', [gmx, 'distance', '-s', root/'production.tpr', '-f', corrected,
+                          '-select',link_selection,'-oall',out/'rna_backbone_bonds.xvg',
+                          '-tu','ns'], None)]
     for label, args, user_input in jobs:
         proc = subprocess.run([str(x) for x in args], cwd=out, input=user_input, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         (out/f'{label}.log').write_text(proc.stdout)
         if proc.returncode:
             raise RuntimeError(f'Trajectory diagnostic {label} failed; inspect its log')
+    outputs = ['thermodynamics.xvg','protein_rmsd.xvg','rna_rmsd_protein_fit.xvg',
+               'interface_rmsd.xvg','minimum_distance.xvg','contacts.xvg','rna_backbone_bonds.xvg']
+    for name in outputs:
+        path = out/name
+        data = [line for line in path.read_text().splitlines() if line and not line.startswith(('#','@'))]
+        if not data:
+            raise ValueError(f'Trajectory diagnostic has no frames: {name}')
+        for line in data:
+            values = [float(x) for x in line.split()]
+            if not all(math.isfinite(x) for x in values):
+                raise ValueError(f'Non-finite diagnostic in {name}')
+            if name == 'rna_backbone_bonds.xvg' and (len(values) != 30 or any(x < .11 or x > .25 for x in values[1:])):
+                raise ValueError('RNA backbone bond is outside the 0.11–0.25 nm screening range')
     (out/'README.txt').write_text('RMSDs use a protein fit to the start of production. '
                                   'Contact cutoff 0.35 nm; review curves and sampling across replicates. '
+                                  'The interface is defined by protein–RNA heavy atoms within 0.5 nm after minimization. '
+                                  'RNA O3-prime–P bonds are screened between 0.11 and 0.25 nm. '
                                   'These diagnostics do not establish convergence.\n')
+    marker.write_text(json.dumps({'hashes':{name:_file_hash(out/name) for name in outputs}})+'\n')
     return corrected
 
 
 def analyze_case(case_dir, startframe=101, interval=100, gmx='gmx', mmpbsa='gmx_MMPBSA'):
     root = Path(case_dir).resolve()
     corrected = prepare_trajectory(root, gmx)
+    qa_marker = root/'trajectory_qa'/'complete.json'
+    if not qa_marker.is_file():
+        raise ValueError('Trajectory diagnostics have not completed successfully')
+    qa = json.loads(qa_marker.read_text())
+    if not qa.get('hashes') or any(not (root/'trajectory_qa'/name).is_file() or
+                                  _file_hash(root/'trajectory_qa'/name) != digest
+                                  for name,digest in qa['hashes'].items()):
+        raise ValueError('Trajectory diagnostics changed or are incomplete')
     out = root / 'mmpbsa'; out.mkdir(exist_ok=True)
     settings = gb_input(startframe, interval)
     inp = out / 'mmpbsa.in'

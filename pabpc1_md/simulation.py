@@ -35,7 +35,7 @@ def verify_restart_identity(saved, current):
         raise ValueError('Cannot resume: inputs or configuration changed')
 
 
-def render_index(rna, protein, system_total):
+def render_index(rna, protein, system_total, interface=None):
     a, b = list(rna), list(protein)
     if not a or not b or len(set(a)) != len(a) or len(set(b)) != len(b) or set(a) & set(b):
         raise ValueError('RNA and protein must be non-empty disjoint groups')
@@ -43,6 +43,11 @@ def render_index(rna, protein, system_total):
         raise ValueError('Complex must cover the first contiguous topology atoms')
     groups = [('System', range(1, system_total + 1)), ('Protein', b), ('RNA', a),
               ('Complex', sorted(a + b))]
+    if interface is not None:
+        interface = sorted(set(interface))
+        if not set(interface).issubset(set(a+b)) or not set(interface)&set(a) or not set(interface)&set(b):
+            raise ValueError('Interface must include protein and RNA atoms only')
+        groups.append(('Interface', interface))
     lines = []
     for name, indexes in groups:
         lines.append(f'[ {name} ]')
@@ -173,7 +178,8 @@ def run_stage(case_dir, stage, seed, production_ns=100, gmx='gmx', gpu=True, max
     if not stage.startswith('min_'):
         outputs += [f'{stage}.cpt', f'{stage}.xtc']
     if stage == 'production':
-        outputs += ['topol.top', 'index.ndx', 'posre_strong.itp', 'posre_weak.itp']
+        outputs += ['topol.top', 'index.ndx', 'rna_links.json', 'posre_strong.itp', 'posre_weak.itp',
+                    'energy_parity/pass.json']
     for name in outputs:
         if not (root/name).is_file():
             raise ValueError(f'Completed stage output missing: {name}')

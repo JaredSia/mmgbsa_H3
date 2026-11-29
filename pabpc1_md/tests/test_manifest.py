@@ -9,6 +9,24 @@ from pabpc1_md.manifest import read_cases, seed_for, counts_for_volume, match_in
 import hashlib
 import zipfile
 
+PROTEIN = ('ASLYVGDLHPDVTEAMLYEKFSPAGPILSIRVCRDMITRRSLGYAYVNFQQPADAERALDTMNFDVIKGKPVRIMWSQRDPSLRKSGVGN'
+           'IFIKNLDKSIDNKALYDTFSAFGNILSCKVVCDENGSKGYGFVHFETQEAAERAIEKMNGMLLNDRKVFVGRFKSRKEREAELGARAKEF'
+           'TNVYIKNFGEDMDDERLKDLFGKFGPALSVKVMTDESGKSKGFGFVSFERHEDAQKAVDEMNGKELNGKQIYVGRAQKKVERQTELKRK'
+           'FEQMKQDRITRYQGVNLYVKNLDDGIDDERLRKEFSPFGTITSAKVMMEGGRSKGFGFVCFSSPEEATKAVTEMNGRIVATKPLYVALAQR')
+THREE = dict(zip('ACDEFGHIKLMNPQRSTVWY',
+                 'ALA CYS ASP GLU PHE GLY HIS ILE LYS LEU MET ASN PRO GLN ARG SER THR VAL TRP TYR'.split()))
+
+
+def synthetic_pdb(sequence):
+    lines = []
+    for chain, residues, atom in [('A', list(sequence), 'P'), ('B', [THREE[x] for x in PROTEIN], 'CA')]:
+        for number, residue in enumerate(residues, 1):
+            serial = len(lines)+1
+            lines.append(f'ATOM  {serial:5d} {atom:<4} {residue:>3} {chain}{number:4d}    '
+                         f'{1.0:8.3f}{2.0:8.3f}{3.0:8.3f}{1.0:6.2f}{0.0:6.2f}          '
+                         f'{atom[0]:>2}  \n')
+    return ''.join(lines).encode()
+
 def make_workbook(path):
     wb = Workbook()
     sheet = wb.active
@@ -96,6 +114,23 @@ class ManifestTests(unittest.TestCase):
                 archive.writestr('../evil.pdb', b'ATOM wrong')
             with self.assertRaisesRegex(ValueError, 'unsafe'):
                 match_inputs(cases, name)
+
+    def test_matching_exact_five_valid_parent_hashes(self):
+        cases = read_cases(self.workbook)
+        with tempfile.TemporaryDirectory() as tmp:
+            name = Path(tmp) / 'structures.zip'
+            with zipfile.ZipFile(name, 'w') as archive:
+                for case in cases:
+                    if case['kind'] != 'unmodified':
+                        continue
+                    raw = synthetic_pdb(case['sequence'])
+                    digest = hashlib.sha256(raw).hexdigest()
+                    for sibling in cases:
+                        if sibling['parent_id'] == case['id']:
+                            sibling['pdb_sha256'] = digest
+                    archive.writestr(case['id']+'.pdb', raw)
+            matching = match_inputs(cases, name)
+            self.assertEqual(len(matching), 5)
 
 
 if __name__ == '__main__':

@@ -13,7 +13,8 @@ from pathlib import Path
 from .manifest import read_cases, match_inputs, seed_for
 from .preparation import build_variant, solvate_case, verify_stereo
 from .simulation import run_stage, render_index, verify_restart_identity, write_position_restraints, production_steps
-from .analysis import analyze_case, trajectory_qa, combine_replicas
+from .analysis import analyze_case, trajectory_qa, combine_replicas, frame_controls, gb_input
+from .parity import verify_case_energy
 
 
 def _sha(path):
@@ -124,24 +125,41 @@ def _validate_and_index(case_dir):
     minimum = float(cKDTree(xyz[protein_heavy]).query(xyz[rna_heavy])[0].min())
     if minimum < 1.8:
         raise ValueError(f'Protein–RNA heavy-atom distance {minimum:.2f} Å is too close')
-    (root/'index.ndx').write_text(render_index(rna, protein, len(xyz)))
+    neighbours = cKDTree(xyz[protein_heavy]).query_ball_point(xyz[rna_heavy], 5.0)
+    rna_contacts = [rna_heavy[i]+1 for i,near in enumerate(neighbours) if near]
+    protein_contacts = sorted({protein_heavy[j]+1 for near in neighbours for j in near})
+    if not rna_contacts or not protein_contacts:
+        raise ValueError('No protein–RNA heavy-atom contacts within 5 Å; inspect the starting pose')
+    (root/'index.ndx').write_text(render_index(rna, protein, len(xyz), rna_contacts+protein_contacts))
+    links = []
+    graph = {frozenset((bond.atom1.idx+1,bond.atom2.idx+1)) for bond in dry.bonds}
+    for i in range(29):
+        left = [a.idx+1 for a in dry.residues[i].atoms if a.name == "O3'"]
+        right = [a.idx+1 for a in dry.residues[i+1].atoms if a.name == 'P']
+        if len(left) != 1 or len(right) != 1 or frozenset((left[0],right[0])) not in graph:
+            raise ValueError(f'Missing RNA phosphodiester bond at positions {i+1}/{i+2}')
+        links.append([left[0],right[0]])
+    _atomic_json(root/'rna_links.json', links)
     _atomic_json(root/'geometry_screen.json', {'minimum_protein_rna_heavy_A': minimum,
                  'heavy_bond_deviation_limit_A': .30,
+                 'initial_interface_cutoff_A': 5.0,
+                 'interface_rna_heavy_atoms': len(rna_contacts),
+                 'interface_protein_heavy_atoms': len(protein_contacts),
                  'modified_sugar_chirality': 'matched to uploaded parent at each changed residue',
                  'limitations': 'Screen does not validate absolute stereochemistry, pose or convergence.'})
 
 
 def run_batch(root, workbook, pdb_zip, replica, production_ns=100, gmx='gmx', gpu=True, max_hours=3):
     root = Path(root).resolve(); cases, mapping = prepare_run(root, workbook, pdb_zip, replica, production_ns, gmx, gpu)
-    status = []
-    for case in cases:
+    status = [{'id': c['id'], 'status': 'not_started', 'detail': ''} for c in cases]
+    for case_index, case in enumerate(cases):
         cid = case['id']; print(f'\nReplica {replica}: {cid}', flush=True)
         folder = root/'cases'/cid; folder.mkdir(parents=True, exist_ok=True)
         prepared = folder/'prepared'
         try:
             if not prepared.exists():
-                with tempfile.TemporaryDirectory(prefix='prep_', dir=folder) as tmp:
-                    tmp = Path(tmp)
+                tmp = Path(tempfile.mkdtemp(prefix='prep_', dir=folder))
+                try:
                     with zipfile.ZipFile(pdb_zip) as z:
                         raw = z.read(mapping[case['parent_id']]['member'])
                     if hashlib.sha256(raw).hexdigest() != case['pdb_sha256']:
@@ -155,6 +173,10 @@ def run_batch(root, workbook, pdb_zip, replica, production_ns=100, gmx='gmx', gp
                     _atomic_json(tmp/'prepared.json', {'case': case, 'seed': seed_for(replica,cid),
                                                       'hashes':{name:_sha(tmp/name) for name in files}})
                     tmp.rename(prepared)
+                except Exception as exc:
+                    failed = folder/('failed_' + tmp.name)
+                    tmp.rename(failed)
+                    raise RuntimeError(f'{exc}; preparation files retained in {failed}') from exc
             saved = json.loads((prepared/'prepared.json').read_text())
             if saved['case'] != case or saved['seed'] != seed_for(replica,cid):
                 raise ValueError('Prepared case or seed changed')
@@ -169,28 +191,51 @@ def run_batch(root, workbook, pdb_zip, replica, production_ns=100, gmx='gmx', gp
                 done = run_stage(prepared, stage, seed_for(replica,cid), production_ns,
                                  gmx=gmx, gpu=gpu, max_hours=max_hours)
                 if not done:
-                    status.append({'id':cid, 'status':'interrupted', 'detail':stage})
+                    status[case_index] = {'id':cid, 'status':'interrupted', 'detail':stage}
                     pending = True; break
                 if stage == 'min_free':
                     _validate_and_index(prepared)
+                    print('  Checking Amber/GROMACS energy components', flush=True)
+                    verify_case_energy(prepared, gmx=gmx)
             if pending:
                 break
             trajectory_qa(prepared, gmx=gmx)
-            status.append({'id': cid, 'status': 'complete', 'detail': ''})
+            status[case_index] = {'id': cid, 'status': 'complete', 'detail': ''}
         except Exception as exc:
-            status.append({'id': cid, 'status': 'failed', 'detail': str(exc)})
+            status[case_index] = {'id': cid, 'status': 'failed', 'detail': str(exc)}
             print('FAILED:', str(exc), flush=True)
         finally:
             _atomic_json(root/'run_status.json', status)
     return status
 
 
-def analyze_batch(root, gmx='gmx', mmpbsa='gmx_MMPBSA', startframe=101, interval=100):
+def analyze_batch(root, gmx='gmx', mmpbsa='gmx_MMPBSA', startframe=None, interval=None):
     root = Path(root).resolve(); meta = json.loads((root/'run.json').read_text())
+    if _code_sha() != meta['code_sha256']:
+        raise ValueError('Analysis code differs from the code used for MD')
+    if startframe is None and interval is None:
+        startframe, interval = frame_controls(meta['production_ns'])
+    elif startframe is None or interval is None:
+        raise ValueError('Specify both startframe and interval or neither')
+    mmpbsa_version = subprocess.run([mmpbsa, '--version'], stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, check=True).stdout.strip()
+    protocol = {'gb_input': gb_input(startframe, interval), 'mmpbsa_version':mmpbsa_version,
+                'analysis_versions':_versions(gmx), 'code_sha256':_code_sha()}
+    protocol_path = root/'mmpbsa_protocol.json'
+    if protocol_path.exists() and json.loads(protocol_path.read_text()) != protocol:
+        raise ValueError('MM/GBSA protocol or software differs from the existing results')
+    if not protocol_path.exists():
+        _atomic_json(protocol_path, protocol)
+    status_path = root/'run_status.json'
+    if not status_path.is_file():
+        raise ValueError('MD run status is missing')
+    current_status = {row['id']:row['status'] for row in json.loads(status_path.read_text())}
     cases = meta['cases']; reports = []
     for case in cases:
         folder = root/'cases'/case['id']/'prepared'
         try:
+            if current_status.get(case['id']) != 'complete':
+                raise ValueError('MD case is not marked complete including diagnostics')
             score = analyze_case(folder, startframe, interval, gmx, mmpbsa)
             reports.append({**case, 'status': 'scored', **score})
         except Exception as exc:
@@ -212,7 +257,7 @@ def analyze_batch(root, gmx='gmx', mmpbsa='gmx_MMPBSA', startframe=101, interval
 
 
 def aggregate_replicas(run_dir):
-    run_dir = Path(run_dir).resolve(); rows = []; reference = None
+    run_dir = Path(run_dir).resolve(); rows = []; reference = None; scoring_reference = None
     for replica in (1,2,3):
         root = run_dir/f'replica_{replica}'
         if not (root/'run.json').exists() or not (root/'mmpbsa_summary.csv').exists():
@@ -225,6 +270,13 @@ def aggregate_replicas(run_dir):
         if reference is not None and identity != reference:
             raise ValueError('Replicate inputs or protocols do not match')
         reference = identity
+        protocol_file = root/'mmpbsa_protocol.json'
+        if not protocol_file.is_file():
+            raise ValueError('Scored replicate is missing MM/GBSA protocol provenance')
+        protocol = json.loads(protocol_file.read_text())
+        if scoring_reference is not None and protocol != scoring_reference:
+            raise ValueError('MM/GBSA frame settings or software do not match across replicates')
+        scoring_reference = protocol
         with (root/'mmpbsa_summary.csv').open(newline='') as f:
             rows.append(list(csv.DictReader(f)))
     combined = combine_replicas(rows)

@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from pabpc1_md.analysis import parse_delta_frames, gb_input, combine_replicas
+from pabpc1_md.analysis import parse_delta_frames, gb_input, combine_replicas, frame_controls
 
 
 class AnalysisTests(unittest.TestCase):
@@ -9,6 +9,13 @@ class AnalysisTests(unittest.TestCase):
         text = gb_input()
         for item in ('igb=7', 'PBRadii=1', 'intdiel=2.0', 'saltcon=0.09', 'surften=0.0072'):
             self.assertIn(item, text)
+
+    def test_frame_selection_adapts_to_short_pilot(self):
+        self.assertEqual(frame_controls(100), (101,100))
+        self.assertEqual(frame_controls(0.1), (2,1))
+        self.assertEqual(frame_controls(0.001), (1,1))
+        with self.assertRaises(ValueError):
+            frame_controls(0)
 
     def test_read_only_delta_total_from_frame_csv(self):
         csv = ('GENERALIZED BORN:\nComplex Energy Terms\nFrame #,TOTAL\n1,100\n\n'

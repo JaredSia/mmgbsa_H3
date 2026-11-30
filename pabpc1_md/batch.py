@@ -156,7 +156,9 @@ def run_batch(root, workbook, pdb_zip, replica, production_ns=100, gmx='gmx', gp
     root = Path(root).resolve(); cases, mapping = prepare_run(root, workbook, pdb_zip, replica, production_ns, gmx, gpu)
     status = [{'id': c['id'], 'status': 'not_started', 'detail': ''} for c in cases]
     for case_index, case in enumerate(cases):
-        cid = case['id']; print(f'\nReplica {replica}: {cid}', flush=True)
+        cid = case['id']
+        print(f"\nReplica {replica} | case {case_index + 1}/{len(cases)} | "
+              f"{case['gene']} | {case['kind']} | {cid}", flush=True)
         folder = root/'cases'/cid; folder.mkdir(parents=True, exist_ok=True)
         prepared = folder/'prepared'
         try:
@@ -198,16 +200,20 @@ def run_batch(root, workbook, pdb_zip, replica, production_ns=100, gmx='gmx', gp
                 done = run_stage(prepared, stage, seed_for(replica,cid), production_ns,
                                  gmx=gmx, gpu=gpu, max_hours=max_hours)
                 if not done:
+                    print(f'  {stage}: paused at a checkpoint', flush=True)
                     status[case_index] = {'id':cid, 'status':'interrupted', 'detail':stage}
                     pending = True; break
+                print(f'  {stage}: complete and verified', flush=True)
                 if stage == 'min_free':
                     _validate_and_index(prepared)
                     print('  Checking Amber/GROMACS energy components', flush=True)
                     verify_case_energy(prepared, gmx=gmx)
             if pending:
                 break
+            print('  Checking trajectory for MM/GBSA preparation', flush=True)
             trajectory_qa(prepared, gmx=gmx)
             status[case_index] = {'id': cid, 'status': 'complete', 'detail': ''}
+            print(f'  Case {case_index + 1}/{len(cases)} complete', flush=True)
         except Exception as exc:
             status[case_index] = {'id': cid, 'status': 'failed', 'detail': str(exc)}
             print('FAILED:', str(exc), flush=True)

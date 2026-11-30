@@ -4,6 +4,7 @@ import json
 import math
 import re
 import subprocess
+import time
 from pathlib import Path
 
 
@@ -91,6 +92,39 @@ def _command(args, cwd, logfile):
     return proc.stdout
 
 
+def _progress_command(args, cwd, logfile, stage, expected, interval_seconds=30):
+    """Save the complete mdrun transcript and show throttled step updates."""
+    if expected <= 0 or interval_seconds < 0:
+        raise ValueError('Invalid progress parameters')
+    previous = None
+    with Path(logfile).open('w', encoding='utf-8', buffering=1) as log:
+        proc = subprocess.Popen([str(x) for x in args], cwd=cwd, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding='utf-8',
+                                errors='replace', bufsize=1)
+        try:
+            for line in proc.stdout:
+                log.write(line)
+                match = re.search(r'\bstep\s*[=:]?\s*(\d+)', line, re.IGNORECASE)
+                if match:
+                    step = int(match.group(1)); now = time.monotonic()
+                    if previous is None or now - previous >= interval_seconds or step == expected:
+                        if stage.startswith('min_') or step > expected:
+                            progress = f'step {step:,}'
+                        else:
+                            progress = f'step {step:,} / {expected:,} ({100*step/expected:.1f}%)'
+                        print(f'  {stage}: {progress}', flush=True)
+                        previous = now
+            code = proc.wait()
+        finally:
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait()
+    if code:
+        raise RuntimeError(f'{args[0]} failed: see {logfile}')
+
+
 def _md_steps(stage, nanoseconds):
     return {'heat': 25000, 'nvt': 500000, 'npt': 2500000,
             'production': production_steps(nanoseconds)}[stage]
@@ -147,12 +181,12 @@ def run_stage(case_dir, stage, seed, production_ns=100, gmx='gmx', gpu=True, max
         tpr_hash_path.write_text(_file_hash(tpr) + '\n')
     elif not tpr_hash_path.is_file() or tpr_hash_path.read_text().strip() != _file_hash(tpr):
         raise ValueError('Stage TPR is missing its checksum or has changed')
-    args = [gmx, 'mdrun', '-s', tpr, '-deffnm', stage, '-cpt', '5', '-maxh', max_hours]
+    args = [gmx, 'mdrun', '-s', tpr, '-deffnm', stage, '-cpt', '5', '-maxh', max_hours, '-v']
     if gpu:
         args += ['-nb', 'gpu']
     if checkpoint.exists():
         args += ['-cpi', checkpoint, '-append']
-    _command(args, root, root / f'{stage}.command.log')
+    _progress_command(args, root, root / f'{stage}.command.log', stage, expected)
     if stage.startswith('min_'):
         log = (root / f'{stage}.log').read_text(errors='replace')
         if not (root / f'{stage}.gro').exists():

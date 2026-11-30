@@ -38,7 +38,7 @@ from google.colab import drive
 drive.mount('/content/drive')
 
 REPLICA = {replica}
-RUN_NAME = 'muller_softrepair_v2'  # Use the same name in all six notebooks; old runs remain separate.
+RUN_NAME = 'muller_parityfix_v3'  # Use the same name in all six notebooks; old runs remain separate.
 PRODUCTION_NS = 100  # Set before starting a new run; the default is per case, per replicate.
 MAX_HOURS_PER_STAGE = 3.0  # The current case pauses safely at its checkpoint.
 CORE_REVISION = '{revision}'

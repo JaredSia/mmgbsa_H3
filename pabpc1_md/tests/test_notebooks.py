@@ -71,7 +71,7 @@ class NotebookTests(unittest.TestCase):
                 ast.parse(code)
                 self.assertIn('a'*40, code)
                 self.assertIn('openmm=8.2.0', code)
-                self.assertIn("RUN_NAME = 'muller_softrepair_v2'",code)
+                self.assertIn("RUN_NAME = 'muller_parityfix_v3'",code)
                 self.assertIn('install_complete_v2',code)
                 expected = int(notebook.stem[-1])
                 self.assertIn('REPLICA = '+str(expected), code)

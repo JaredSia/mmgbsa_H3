@@ -28,7 +28,7 @@ class NotebookTests(unittest.TestCase):
      with patch.dict(sys.modules,{'google':google,'google.colab':colab}):exec(upload_cells[0],ctx);exec(upload_cells[0],ctx)
      self.assertEqual(len(calls),2);self.assertEqual(Path(env['PABPC1_WORKBOOK']).read_bytes(),book.read_bytes());self.assertEqual(Path(env['PABPC1_PDBZIP']).read_bytes(),pdbzip.read_bytes())
      joined='\n'.join(codes);self.assertIn('pabpc1_benchmark.workflow',joined);self.assertIn('PABPC1_RNA_Benchmark',joined)
-     self.assertIn("RUN_NAME = 'benchmark_softrepair_v2'",joined);self.assertIn('openmm=8.2.0',joined);self.assertIn('install_complete_v2',joined)
+     self.assertIn("RUN_NAME = 'benchmark_parityfix_v3'",joined);self.assertIn('openmm=8.2.0',joined);self.assertIn('install_complete_v2',joined)
      if 'MMGBSA' in nb.name:self.assertIn('analyze_benchmark',joined)
      else:self.assertIn('run_benchmark',joined)
 

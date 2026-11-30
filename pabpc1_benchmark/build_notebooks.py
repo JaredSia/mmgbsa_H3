@@ -31,7 +31,7 @@ The workflow performs a preliminary CPU soft-overlap repair before solvation and
   if cell['cell_type']!='code':continue
   s=''.join(cell['source'])
   if 'RUN_NAME =' in s:
-   s=_replace_once(s,"RUN_NAME = 'muller_softrepair_v2'","RUN_NAME = 'benchmark_softrepair_v2'")
+   s=_replace_once(s,"RUN_NAME = 'muller_parityfix_v3'","RUN_NAME = 'benchmark_parityfix_v3'")
    s=_replace_once(s,"Path('/content/drive/MyDrive/PABPC1_RNA_MD')","Path('/content/drive/MyDrive/PABPC1_RNA_Benchmark')")
   if "repo = runtime/'repository'" in s:s=_replace_once(s,"repo = runtime/'repository'","repo = runtime/'benchmark_repository'")
   if 'files.upload()' in s:

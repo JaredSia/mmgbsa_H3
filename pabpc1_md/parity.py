@@ -35,6 +35,14 @@ def _run(args, root, log, input_text=None, allow_error=False, env=None):
     return proc.stdout
 
 
+def _run_energy_rerun(gmx, out):
+    # The single-frame topology check is CPU-only; specify both rank and thread
+    # counts because GPU-capable thread-MPI builds reject an unspecified rank.
+    return _run([gmx,'mdrun','-s','energy.tpr','-rerun','coordinates.gro',
+                 '-deffnm','rerun','-ntmpi','1','-ntomp','1','-nb','cpu'],
+                out,out/'mdrun.log',env={**os.environ,'OMP_NUM_THREADS':'1'})
+
+
 def _amber_energies(path):
     text = Path(path).read_text().split('FINAL RESULTS')[-1]
     result = {}
@@ -129,8 +137,7 @@ constraints = none
     (out/'energy.mdp').write_text(mdp)
     _run([gmx,'grompp','-f','energy.mdp','-c','coordinates.gro','-p','gromacs.top',
           '-o','energy.tpr','-maxwarn','0'],out,out/'grompp.log')
-    _run([gmx,'mdrun','-s','energy.tpr','-rerun','coordinates.gro','-deffnm','rerun','-nt','1','-ntomp','1'],
-         out,out/'mdrun.log',env={**os.environ,'OMP_NUM_THREADS':'1'})
+    _run_energy_rerun(gmx,out)
     menu = _run([gmx,'energy','-f','rerun.edr','-o','unused.xvg'],out,out/'energy_menu.log','0\n',True)
     choices = dict((name,int(number)) for number,name in re.findall(r'(\d+)\s+([A-Za-z][A-Za-z0-9_.()\-]+)',menu))
     required = ['Bond','Angle','LJ-14','Coulomb-14','LJ-(SR)','Coulomb-(SR)']

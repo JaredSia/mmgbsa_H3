@@ -1,0 +1,11 @@
+# PABPC1 MD continuation notebooks
+
+These three notebooks resume the existing modification run `muller_nptfix_v4`. They use the same immutable MD core commit `9a217ccae0b82ec269b00caa9a36472d970262c2`, 100 ns default, input validation, checksums, force fields, repair, solvent, simulation and QA stages as that run. They do not alter the MD or scoring algorithms. The paired MM/GBSA notebooks remain those in `pabpc1_md/notebooks` for the corresponding replica.
+
+The execution cell calls the pinned batch up to four times when a stage pauses at its configured time limit. It stops on any recorded failure and prints its detail, stops when all cases are complete, and otherwise reports when the pass limit was reached. The limit counts batch calls, not total hours. A batch can run for hours; Colab GPU availability and session duration are not guaranteed. After a disconnect, run the setup/upload cells and execution cell again with the same workbook, exact ZIP bytes, replica, run name, duration and other settings. Never run two sessions using the same replica folder concurrently. Upload cells still request fresh uploads and verify their fingerprints.
+
+`run_status.json` reports the batch's most recent pass. `not_started` can mean not reached in that pass; inspect per-case completion records and checkpoints for historical progress. Failed output/checkpoint inconsistencies are not bypassed or repaired automatically. Preserve the output and checkpoint files and inspect the case log. Do not delete files or bypass GROMACS warnings to force completion.
+
+The 25 workbook cases are five parents and four chemistries per parent, with every U in UTR positions 1–15 modified simultaneously for each variant. They are not individual-position substitutions. Geometry checks and short smoke tests do not validate modified force fields, a binding pose, trajectories, convergence or MM/GBSA rankings. A Colab interruption is not a completed trajectory, and partial production must not be scored as complete.
+
+To regenerate: `python -m pabpc1_resilient_notebooks.build_notebooks`; `python -m unittest discover -s pabpc1_resilient_notebooks/tests -v` tests scheduling, failure handling and the generated notebook worker.

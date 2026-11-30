@@ -3,6 +3,12 @@ from pabpc1_md.simulation import production_steps, mdp_text, fingerprint, checkp
 
 
 class SimulationTests(unittest.TestCase):
+    def test_pressure_equilibration_scales_restraint_reference_coordinates(self):
+        npt = mdp_text('npt', 100, 12345)
+        self.assertIn('pcoupl = C-rescale', npt)
+        self.assertIn('define = -DWEAK', npt)
+        self.assertIn('refcoord-scaling = all', npt)
+
     def test_100_ns_uses_2_fs(self):
         self.assertEqual(production_steps(100), 50_000_000)
         with self.assertRaises(ValueError):

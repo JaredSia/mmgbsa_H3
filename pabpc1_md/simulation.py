@@ -256,5 +256,5 @@ ref-p = 1.01325
 compressibility = 4.5e-5
 '''
             if stage == 'npt':
-                result += 'define = -DWEAK\n'
+                result += 'define = -DWEAK\nrefcoord-scaling = all\n'
     return result

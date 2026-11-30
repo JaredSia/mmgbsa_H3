@@ -28,10 +28,10 @@ print('Final batch status:', status, flush=True)
         explanation = ('\n\nThis continuation notebook uses the same pinned core and default '
                        '`muller_nptfix_v4` run name as the existing MD and scoring notebooks. '
                        'It automatically continues a checkpoint-limited batch up to four passes '
-                       'per cell execution, and stops when a case fails. If Colab disconnects, '
-                       'rerun it with the same exact files and settings. One replica and input set '
-                       'must never run concurrently in two runtimes. It cannot guarantee Colab '
-                       'availability, validate the binding pose, or make an interrupted case complete.\n')
+                       'per cell execution, and stops after a batch reports a failure. The underlying '
+                       'batch can continue to another case after one case fails. If Colab disconnects, '
+                       'rerun with the same files and settings. Never run one replica in two runtimes. '
+                       'It cannot guarantee Colab availability, validate the pose, or turn an interrupted case into a completed one.\n')
         doc['cells'][0]['source'] += explanation.splitlines(keepends=True)
         execute = '''# Continue scheduled checkpoint pauses; stop for any recorded error.
 MAX_BATCH_CALLS = 4  # Each pass can last several hours; rerun if more are needed.

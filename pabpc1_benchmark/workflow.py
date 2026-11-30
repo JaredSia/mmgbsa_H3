@@ -70,7 +70,7 @@ def prepare_benchmark_run(root,workbook,pdb_zip,replica,production_ns=100,gmx='g
  if replica not in (1,2,3):raise ValueError('Replica must be 1, 2 or 3')
  production_steps(production_ns);versions=core._versions(gmx)
  if gpu and 'CUDA' not in versions['gromacs_gpu']:raise ValueError('A CUDA-enabled GROMACS build is required for GPU production')
- config={'workflow':'unmodified-benchmark-v1','replica':replica,'production_ns':float(production_ns),'workbook_sha256':_sha(workbook),'pdb_zip_sha256':_sha(pdb_zip),'code_sha256':benchmark_code_sha(),'temperature_K':310.15,'gpu_required':gpu,'software_versions':versions}
+ config={'workflow':'unmodified-benchmark-v1','replica':replica,'production_ns':float(production_ns),'workbook_sha256':_sha(workbook),'pdb_zip_sha256':_sha(pdb_zip),'code_sha256':benchmark_code_sha(),'temperature_K':310.15,'gpu_required':gpu,'initial_geometry_repair':'OpenMM CPU soft overlap, backbone restraints, all bonds constrained, up to 1500 iterations','software_versions':versions}
  digest=hashlib.sha256(json.dumps(config,sort_keys=True).encode()).hexdigest();metadata=root/'run.json'
  if metadata.exists():
   previous=json.loads(metadata.read_text());verify_restart_identity(previous['fingerprint'],digest)

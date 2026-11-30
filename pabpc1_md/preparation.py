@@ -96,7 +96,41 @@ def _water_count(gro):
                for line in lines[2:2+count])
 
 
-def solvate_case(case_dir, seed, gmx='gmx', padding_A=12.0):
+def solvation_leap_setup(lines, repaired_pdb=None):
+    """Load the repaired solute when requested, retaining all parameter libraries."""
+    setup=[]
+    for line in lines:
+        if line.startswith('saveamberparm'):break
+        setup.append(line)
+    matches=[i for i,line in enumerate(setup) if line.startswith('complex = loadpdb')]
+    if len(matches)!=1:raise ValueError('Expected exactly one complex construction in leap.in')
+    if repaired_pdb is not None:
+        if repaired_pdb!='soft_repair.pdb':raise ValueError('Unexpected repaired PDB filename')
+        i=matches[0]
+        setup[i:i+1]=['addPdbAtomMap { { "H111" "1H11" } { "H112" "2H11" } { "H113" "3H11" } }',
+                      'complex = loadpdb soft_repair.pdb']
+    return setup
+
+
+def verify_reloaded_solute(dry, solv):
+    """Reject topology changes introduced while reloading repaired coordinates."""
+    if len(dry.residues)!=390 or len(solv.residues)<=390 or len(solv.atoms)<len(dry.atoms):
+        raise ValueError('Unexpected solute size after solvation')
+    for a,b in zip(dry.atoms,solv.atoms[:len(dry.atoms)]):
+        if (a.residue.idx,a.residue.name,a.name,a.atomic_number,a.type)!=(b.residue.idx,b.residue.name,b.name,b.atomic_number,b.type) or abs(a.charge-b.charge)>1e-5 or abs(a.mass-b.mass)>1e-5:
+            raise ValueError(f'Solute atom changed on solvation reload: {a.idx+1} {a.name}')
+    def bonds(top,limit):
+        result=[]
+        for b in top.bonds:
+            if b.atom1.idx>=limit or b.atom2.idx>=limit:continue
+            if b.type is None:raise ValueError('Solute bond has no parameters')
+            result.append((min(b.atom1.idx,b.atom2.idx),max(b.atom1.idx,b.atom2.idx),round(b.type.req,5),round(b.type.k,5)))
+        return sorted(result)
+    if bonds(dry,len(dry.atoms))!=bonds(solv,len(dry.atoms)):
+        raise ValueError('Solute bonds or bond parameters changed on solvation reload')
+
+
+def solvate_case(case_dir, seed, gmx='gmx', padding_A=12.0, repaired_pdb=None):
     """Create a neutral acetate/Mg/glycerol solvent and an equivalent GROMACS topology."""
     import parmed as pmd
     case_dir = Path(case_dir).resolve()
@@ -106,13 +140,9 @@ def solvate_case(case_dir, seed, gmx='gmx', padding_A=12.0):
     charge = sum(a.charge for a in dry.atoms)
     if abs(charge - round(charge)) > .001:
         raise ValueError('Dry complex charge is not integral')
-    setup = []
-    for line in (case_dir / 'leap.in').read_text().splitlines():
-        if line.startswith('saveamberparm'):
-            break
-        setup.append(line)
-    if not any(x.startswith('complex = loadpdb') for x in setup):
-        raise ValueError('Missing complex construction in leap.in')
+    if repaired_pdb is not None and not (case_dir/repaired_pdb).is_file():
+        raise FileNotFoundError('Missing repaired solute coordinates')
+    setup = solvation_leap_setup((case_dir/'leap.in').read_text().splitlines(),repaired_pdb)
     setup += ['source leaprc.water.tip3p', 'loadamberparams frcmod.ions234lm_126_tip3p']
     common = [f'solvatebox complex TIP3PBOX {padding_A:.3f}']
     probe = _leap(setup + common, case_dir, 'box_probe')
@@ -134,6 +164,7 @@ def solvate_case(case_dir, seed, gmx='gmx', padding_A=12.0):
     _leap(setup + common + additions + ['saveamberparm complex solv.prmtop solv.inpcrd'],
           case_dir, 'solvate')
     solv = pmd.load_file(str(case_dir / 'solv.prmtop'), xyz=str(case_dir / 'solv.inpcrd'))
+    if repaired_pdb is not None:verify_reloaded_solute(dry,solv)
     solv.save(str(case_dir / 'solv.gro'), overwrite=True)
     _molecule_templates(case_dir)
     initial_water = sum(r.name == 'WAT' for r in solv.residues)

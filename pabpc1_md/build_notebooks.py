@@ -30,7 +30,7 @@ This notebook {'simulates all 25 cases with GROMACS' if is_md else 'scores compl
 
 Run all cells in order. {'Select a GPU runtime before starting.' if is_md else 'A CPU runtime is sufficient.'} Upload the scoring workbook and the five-parent PDB ZIP every time you run the input cell. To resume or score an existing run, upload the exact same workbook and ZIP used to start it; the notebook checks their fingerprints and keeps earlier files untouched. The default 100 ns per sample is exploratory and the complete 75-trajectory project requires substantial time and storage. Colab can disconnect. No case should be run simultaneously in two runtimes with the same replica ID.
 
-This is an assay-inspired model; it does not recreate all of Müller’s buffer or establish convergence, binding pose, Kd, or measured affinity. See the README for the actual parameters and validation limits.
+The workflow includes a preliminary CPU soft-overlap repair before solvation and GROMACS minimization. It records the repaired coordinates, interface movement and checks; a repaired pose still requires review. This is an assay-inspired model; it does not recreate all of Müller’s buffer or establish convergence, binding pose, Kd, or measured affinity. See the README for the actual parameters and validation limits.
 '''
     config = f'''from pathlib import Path
 import os, re, json, subprocess, sys, hashlib, tarfile, urllib.request
@@ -38,7 +38,7 @@ from google.colab import drive
 drive.mount('/content/drive')
 
 REPLICA = {replica}
-RUN_NAME = 'muller_100ns_v1'  # Use the same name in all six notebooks.
+RUN_NAME = 'muller_softrepair_v2'  # Use the same name in all six notebooks; old runs remain separate.
 PRODUCTION_NS = 100  # Set before starting a new run; the default is per case, per replicate.
 MAX_HOURS_PER_STAGE = 3.0  # The current case pauses safely at its checkpoint.
 CORE_REVISION = '{revision}'
@@ -82,13 +82,13 @@ amber = runtime/'amber'; gmxenv = runtime/('gmx_cuda' if NEED_GPU else 'gmx_cpu'
 install_env = dict(os.environ, MAMBA_ROOT_PREFIX=str(runtime/'mamba_root'),
                    CONDA_PKGS_DIRS=str(runtime/'packages'), XDG_CACHE_HOME=str(runtime/'cache'))
 for target in (amber,gmxenv): (target/'conda-meta').mkdir(parents=True,exist_ok=True)
-if not (amber/'install_complete_v1').exists():
+if not (amber/'install_complete_v2').exists():
     subprocess.run([str(mamba),'install','-y','-p',str(amber),'-c','conda-forge',
-                    'python=3.11','ambertools=26','parmed=4.3','scipy','openpyxl','pip'],
+                    'python=3.11','ambertools=26','openmm=8.2.0','parmed=4.3','scipy','openpyxl','pip'],
                    env=install_env,check=True)
     subprocess.run([str(amber/'bin/python'),'-m','pip','install',
                     'gmx-MMPBSA==1.7.1','numpy==1.26.4'],env=install_env,check=True)
-    (amber/'install_complete_v1').write_text('ok')
+    (amber/'install_complete_v2').write_text('ok')
 if not (gmxenv/'install_complete_v1').exists():
     package = 'gromacs=2024.4=nompi_cuda*' if NEED_GPU else 'gromacs=2024.4=nompi_h5f56185_100'
     subprocess.run([str(mamba),'install','-y','-p',str(gmxenv),'-c','conda-forge',package],

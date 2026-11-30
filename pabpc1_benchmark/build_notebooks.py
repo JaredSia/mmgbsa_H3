@@ -24,14 +24,14 @@ Upload the benchmark workbook and its PDB ZIP together each time you run the inp
 
 The defaults match the modification MD workflow: 100 ns production per complex per replica, in addition to equilibration. Eleven complexes and three replicas would mean 3,300 ns of production, plus equilibration. Start with a short pilot and inspect it before committing substantial compute. Distinct seeds start from the supplied poses and do not establish independent binding modes or convergence.
 
-This assay-inspired model uses a PABPC1 fragment, 15-nt UTR and approximate solvent; it does not reproduce every aspect of Müller’s assay. GBn1 MM/GBSA scores are model-dependent estimates, not measured binding affinities. Review the [workflow documentation](https://github.com/JaredSia/mmgbsa_H3/blob/main/pabpc1_benchmark/README.md). The code is pinned to revision `{revision}`.
+The workflow performs a preliminary CPU soft-overlap repair before solvation and GROMACS minimization. Inspect the repaired interface and diagnostics; geometry checks do not prove a correct pose. This assay-inspired model uses a PABPC1 fragment, 15-nt UTR and approximate solvent; it does not reproduce every aspect of Müller’s assay. GBn1 MM/GBSA scores are model-dependent estimates, not measured binding affinities. Review the [workflow documentation](https://github.com/JaredSia/mmgbsa_H3/blob/main/pabpc1_benchmark/README.md). The code is pinned to revision `{revision}`.
 '''
  n['cells'][0]['source']=intro.splitlines(keepends=True)
  for cell in n['cells']:
   if cell['cell_type']!='code':continue
   s=''.join(cell['source'])
   if 'RUN_NAME =' in s:
-   s=_replace_once(s,"RUN_NAME = 'muller_100ns_v1'","RUN_NAME = 'benchmark_100ns_v1'")
+   s=_replace_once(s,"RUN_NAME = 'muller_softrepair_v2'","RUN_NAME = 'benchmark_softrepair_v2'")
    s=_replace_once(s,"Path('/content/drive/MyDrive/PABPC1_RNA_MD')","Path('/content/drive/MyDrive/PABPC1_RNA_Benchmark')")
   if "repo = runtime/'repository'" in s:s=_replace_once(s,"repo = runtime/'repository'","repo = runtime/'benchmark_repository'")
   if 'files.upload()' in s:

@@ -15,6 +15,7 @@ from .preparation import build_variant, solvate_case, verify_stereo
 from .simulation import run_stage, render_index, verify_restart_identity, write_position_restraints, production_steps
 from .analysis import analyze_case, trajectory_qa, combine_replicas, frame_controls, gb_input
 from .parity import verify_case_energy
+from .soft_repair import soft_repair
 
 
 def _sha(path):
@@ -42,6 +43,7 @@ def _atomic_json(path, data):
 
 def _versions(gmx):
     import parmed
+    import openmm
     result = subprocess.run([gmx, '--version'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, check=True)
     version_line = next((x.strip() for x in result.stdout.splitlines() if x.startswith('GROMACS version:')), '')
@@ -51,7 +53,7 @@ def _versions(gmx):
     if len(records) != 1 or not version_line:
         raise ValueError('Cannot identify AmberTools or GROMACS version')
     amber = json.loads(records[0].read_text())
-    return {'python':sys.version.split()[0], 'parmed':parmed.__version__,
+    return {'python':sys.version.split()[0], 'parmed':parmed.__version__,'openmm':openmm.__version__,
             'ambertools':amber['version'], 'ambertools_build':amber['build'],
             'gromacs':version_line, 'gromacs_gpu':gpu_line}
 
@@ -68,6 +70,7 @@ def prepare_run(root, workbook, pdb_zip, replica, production_ns=100, gmx='gmx', 
     config = {'replica': replica, 'production_ns': float(production_ns),
               'workbook_sha256': _sha(workbook), 'pdb_zip_sha256': _sha(pdb_zip),
               'code_sha256': _code_sha(), 'temperature_K': 310.15, 'gpu_required':gpu,
+              'initial_geometry_repair':'OpenMM CPU soft overlap, backbone restraints, all bonds constrained, up to 1500 iterations',
               'software_versions':versions}
     digest = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
     metadata = root / 'run.json'
@@ -166,9 +169,13 @@ def run_batch(root, workbook, pdb_zip, replica, production_ns=100, gmx='gmx', gp
                         raise ValueError('Parent PDB hash changed')
                     pdb = tmp/'parent.pdb'; pdb.write_bytes(raw)
                     build_variant(case, pdb, tmp)
-                    solvate_case(tmp, seed_for(replica,cid), gmx=gmx)
+                    print('  Repairing severe initial overlaps before solvation',flush=True)
+                    repair=soft_repair(tmp/'dry.prmtop',tmp/'dry.inpcrd',pdb,case,tmp/'soft_repair.pdb')
+                    _atomic_json(tmp/'soft_repair.json',repair)
+                    print('  Repair minimum RNA–protein distance (Å):',round(repair['rna_protein_min_A'],3),flush=True)
+                    solvate_case(tmp, seed_for(replica,cid), gmx=gmx,repaired_pdb='soft_repair.pdb')
                     write_position_restraints(tmp)
-                    files = ['parent.pdb', 'dry.prmtop', 'dry.inpcrd', 'topol.top', 'solvated.gro',
+                    files = ['parent.pdb', 'dry.prmtop', 'dry.inpcrd', 'soft_repair.pdb','soft_repair.json','topol.top', 'solvated.gro',
                              'posre_strong.itp', 'posre_weak.itp', 'solvent_audit.json']
                     _atomic_json(tmp/'prepared.json', {'case': case, 'seed': seed_for(replica,cid),
                                                       'hashes':{name:_sha(tmp/name) for name in files}})

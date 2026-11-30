@@ -3,6 +3,7 @@ import json
 import math
 import re
 import subprocess
+import os
 from pathlib import Path
 from .simulation import _file_hash
 
@@ -25,9 +26,9 @@ def compare_components(amber_kcal, gromacs_kj):
     return report
 
 
-def _run(args, root, log, input_text=None, allow_error=False):
+def _run(args, root, log, input_text=None, allow_error=False, env=None):
     proc = subprocess.run([str(x) for x in args],cwd=root,input=input_text,text=True,
-                          stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+                          stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env)
     Path(log).write_text(proc.stdout)
     if proc.returncode and not allow_error:
         raise RuntimeError(f'{args[0]} failed; see {log}')
@@ -128,8 +129,8 @@ constraints = none
     (out/'energy.mdp').write_text(mdp)
     _run([gmx,'grompp','-f','energy.mdp','-c','coordinates.gro','-p','gromacs.top',
           '-o','energy.tpr','-maxwarn','0'],out,out/'grompp.log')
-    _run([gmx,'mdrun','-s','energy.tpr','-rerun','coordinates.gro','-deffnm','rerun','-nt','1'],
-         out,out/'mdrun.log')
+    _run([gmx,'mdrun','-s','energy.tpr','-rerun','coordinates.gro','-deffnm','rerun','-nt','1','-ntomp','1'],
+         out,out/'mdrun.log',env={**os.environ,'OMP_NUM_THREADS':'1'})
     menu = _run([gmx,'energy','-f','rerun.edr','-o','unused.xvg'],out,out/'energy_menu.log','0\n',True)
     choices = dict((name,int(number)) for number,name in re.findall(r'(\d+)\s+([A-Za-z][A-Za-z0-9_.()\-]+)',menu))
     required = ['Bond','Angle','LJ-14','Coulomb-14','LJ-(SR)','Coulomb-(SR)']
